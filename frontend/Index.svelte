@@ -16,7 +16,8 @@
 
 	pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/gh/freddyaboulton/gradio-pdf@main/pdf.worker.min.mjs";
 
-	let old_value = $state(gradio.props.value);
+	let old_value: FileData | null = null;
+	let initialized = false;
 	let pdfDoc;
 	let numPages = $state(1);
 	let canvasRef;
@@ -52,10 +53,13 @@
 	}
 
 	function render_page(currentPage) {
-		if(!pdfDoc) return;
+		if (!pdfDoc || !canvasRef) return;
+		if (!Number.isInteger(currentPage) || currentPage < 1 || currentPage > numPages) return;
 		// Render a specific page of the PDF onto the canvas
 		pdfDoc.getPage(currentPage).then(page => {
-			const ctx  = canvasRef.getContext('2d')
+			if (!canvasRef) return;
+			const ctx = canvasRef.getContext('2d');
+			if (!ctx) return;
 			ctx.clearRect(0, 0, canvasRef.width, canvasRef.height);
 			let viewport = page.getViewport({ scale: 1 });
 			if (gradio.props.height) {
@@ -100,13 +104,23 @@
 
 	// If the value changes, render the PDF of the currentPage
 	$effect(() => {
-	if(JSON.stringify(old_value) != JSON.stringify(_value)) {
-		if (_value){
-			get_doc(_value);
+		if (!initialized) {
+			initialized = true;
+			old_value = _value;
+			if (_value) {
+				get_doc(_value);
+			}
+			return;
 		}
-		old_value = _value;
-		gradio.dispatch("change");
-	}
+		if (JSON.stringify(old_value) != JSON.stringify(_value)) {
+			if (_value) {
+				get_doc(_value);
+			} else {
+				pdfDoc = null;
+			}
+			old_value = _value;
+			gradio.dispatch("change");
+		}
 	});
 </script>
 
@@ -156,8 +170,9 @@
 		<Upload
 			on:load={handle_upload}
 			on:error={({ detail }) => {
-				loading_status = loading_status || {};
-				loading_status.status = "error";
+				if (gradio.shared.loading_status) {
+					gradio.shared.loading_status.status = "error";
+				}
 				gradio.dispatch("error", detail);
 			}}
 			filetype={".pdf"}
